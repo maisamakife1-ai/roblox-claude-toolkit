@@ -42,3 +42,9 @@ Adapt the expected behavior to your game's rules.
 Checks explicit $path entries relative to the project file. Optional paths may be absent. Paths outside that folder are flagged for review even when intentional in a monorepo. Uses strict JSON and the host filesystem. Nested project files, glob patterns, service classes and actual sync behavior need separate verification.
 
 Exit codes are 0 for clean, 1 for findings and 2 for input errors. For bug reports include a minimal synthetic tree, OS, Python version and expected result. New checks should include a regression test.
+
+## File safety and limits
+
+Use a trusted local checkout. The checker reads at most 8 MiB plus one byte from the project file and refuses larger JSON inputs. Use simple relative mappings like src/server. Absolute paths, Windows drive or network prefixes and any parent segment (including src/../src) produce findings before path resolution. Optional mappings follow the same rules. Simplify paths in the input you are checking if appropriate for your layout.
+
+The checker flags symlinks resolving outside the project. Resolving links may still access filesystem metadata. This tool provides diagnostics and does not sandbox an untrusted checkout. Review links and mounts before running it. Diagnostics escape control characters to keep each finding on one line.
