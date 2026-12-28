@@ -1,13 +1,23 @@
 """Check local Rojo path mappings without starting a server."""
 import argparse
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sys
+
+
+def display(value):
+    """Keep diagnostics on one line even for untrusted JSON strings."""
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(value))
 
 
 def audit(project):
     base = project.resolve().parent
-    data = json.loads(project.read_text(encoding="utf-8-sig"))
+    limit = 8 * 1024 * 1024
+    with project.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("project JSON exceeds 8 MiB")
+    data = json.loads(raw.decode("utf-8-sig"))
     if not isinstance(data, dict) or not isinstance(data.get("tree"), dict):
         raise ValueError("expected a project object with a tree object")
     issues = []
@@ -26,6 +36,10 @@ def audit(project):
                 path = path["optional"]
             if not isinstance(path, str) or not path.strip() or "\x00" in path:
                 issues.append(f"{label}: invalid $path")
+            elif (PureWindowsPath(path).anchor or Path(path).anchor
+                  or ".." in PureWindowsPath(path).parts):
+                # Reject rooted paths and parent traversal before filesystem lookup.
+                issues.append(f"{label}: outside project folder or nonlocal path ({path})")
             else:
                 target = (base / path).resolve()
                 if not target.is_relative_to(base):
@@ -37,7 +51,7 @@ def audit(project):
                 walk(value, label + "/" + key)
 
     walk(data["tree"], "tree")
-    return count, issues
+    return count, [display(issue) for issue in issues]
 
 
 def main():
@@ -47,7 +61,7 @@ def main():
     try:
         count, issues = audit(args.project)
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"Cannot inspect project: {exc}", file=sys.stderr)
+        print(f"Cannot inspect project: {display(exc)}", file=sys.stderr)
         return 2
     print(f"{count} mappings checked, {len(issues)} findings")
     for finding in issues:
