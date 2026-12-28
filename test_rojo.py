@@ -30,3 +30,33 @@ class ProjectTests(unittest.TestCase):
     def test_invalid(self):
         for path in [None, {}, 42, "", "a\x00b"]:
             self.assertIn("invalid", self.check(path)[1][0])
+
+    def test_nonlocal_paths(self):
+        for path in ["/etc/example", r"C:\shared", r"\\server\share\file",
+                     r"folder\..\other", "src/../src", "C:relative"]:
+            with self.subTest(path=path):
+                self.assertIn("outside", self.check(path)[1][0])
+
+    def test_single_line_diagnostic(self):
+        message = self.check("missing\n\x1b[31m")[1][0]
+        self.assertTrue(message.isprintable())
+        self.assertIn("missing", message)
+
+    def test_size_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder) / "big.json"
+            project.write_bytes(b" " * (8 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(ValueError, "8 MiB"):
+                audit(project)
+
+    def test_symlink_leaving_project(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "project"
+            root.mkdir()
+            try:
+                (root / "link").symlink_to(root.parent, target_is_directory=True)
+            except OSError as exc:
+                self.skipTest(str(exc))
+            config = root / "example.json"
+            config.write_text(json.dumps({"tree": {"$path": "link"}}))
+            self.assertIn("outside", audit(config)[1][0])
