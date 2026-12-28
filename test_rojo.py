@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,6 +44,19 @@ class ProjectTests(unittest.TestCase):
         message = self.check("missing\n\x1b[31m")[1][0]
         self.assertTrue(message.isprintable())
         self.assertIn("missing", message)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX named pipes")
+    def test_project_pipe_returns_input_error_without_waiting_for_writer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pipe = Path(folder) / "demo.project.json"
+            os.mkfifo(pipe)
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("check_rojo.py")), str(pipe)],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("regular file", result.stderr)
+            self.assertEqual(result.stdout, "")
 
     def test_size_limit(self):
         with tempfile.TemporaryDirectory() as folder:

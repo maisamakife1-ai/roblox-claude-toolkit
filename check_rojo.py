@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path, PureWindowsPath
+import stat
 import sys
 
 
@@ -11,6 +12,9 @@ def display(value):
 
 
 def audit(project):
+    # A named pipe can block on open before the byte limit takes effect.
+    if not stat.S_ISREG(project.stat().st_mode):
+        raise ValueError("expected a regular file for the Rojo project")
     base = project.resolve().parent
     limit = 8 * 1024 * 1024
     with project.open("rb") as stream:
